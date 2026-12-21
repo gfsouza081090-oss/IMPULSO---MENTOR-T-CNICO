@@ -209,7 +209,7 @@
         <div><label>Término previsto</label><input id="t_fim" type="date"></div>
         <div class="full"><label>Etapas de avaliação desta turma</label>
           <div style="display:flex;gap:18px;flex-wrap:wrap;padding-top:4px">
-            <label style="text-transform:none;font-weight:400;color:var(--navy)"><input type="checkbox" checked disabled style="width:auto"> Técnica (Mentor) — sempre</label>
+            <label style="text-transform:none;font-weight:400;color:var(--navy)"><input type="checkbox" id="t_modTec" checked style="width:auto"> Técnica (Mentor)</label>
             <label style="text-transform:none;font-weight:400;color:var(--navy)"><input type="checkbox" id="t_modRH" style="width:auto"> RH Comportamental</label>
             <label style="text-transform:none;font-weight:400;color:var(--navy)"><input type="checkbox" id="t_modSeg" style="width:auto"> Segurança</label>
           </div>
@@ -557,7 +557,7 @@ async function delColab(id){
   renderColab(); renderSelects(); renderResumo();
 }
 function renderSelects(){
-  const opts = '<option value="">Selecione...</option>'+db.colab.map(c=>`<option value="${c.id}">${esc(c.nome)}${c.mat?' — '+esc(c.mat):''}</option>`).join('');
+  const opts = '<option value="">Selecione...</option>'+db.colab.filter(c=>temTec(turmaById(c.turmaId))).map(c=>`<option value="${c.id}">${esc(c.nome)}${c.mat?' — '+esc(c.mat):''}</option>`).join('');
   $('#a_colab').innerHTML = opts;
   renderTurmaSelects();
   const dt=$('#d_turma');
@@ -767,7 +767,7 @@ function renderResumo(){
   db.colab.forEach(c=>{
     const t=turmaById(c.turmaId);
     const a=db.aval.find(x=>x.colabId===c.id);
-    const tec = a? pill(a.resultado, LABEL[a.resultado].split(' — ')[0]+' · '+(a.segBlocked?'méd '+fmt(a.media)+' (seg pend.)':'méd '+fmt(a.media))+(a.pend?' · '+a.pend+'p':'')) : pill('pendente','—');
+    const tec = !temTec(t)? '—' : a? pill(a.resultado, LABEL[a.resultado].split(' — ')[0]+' · '+(a.segBlocked?'méd '+fmt(a.media)+' (seg pend.)':'méd '+fmt(a.media))+(a.pend?' · '+a.pend+'p':'')) : pill('pendente','—');
     let rh='—', seg='—';
     if(t&&t.modRH){ const m=modResultadoDe('rh',c.id); rh=m? pill(m.cls,m.rot+' · méd '+fmt(m.media!=null?m.media:m.total/5)) : pill('pendente','pendente'); }
     if(t&&t.modSeg){ const m=modResultadoDe('seg',c.id); seg=m? pill(m.cls,m.rot+' · méd '+fmt(m.media!=null?m.media:m.total/5)) : pill('pendente','pendente'); }
@@ -849,7 +849,7 @@ function relatorioHTMLInterno(){
     <table><thead><tr><th>Colaborador</th><th>Trilha</th><th>Matrícula</th><th>Técnica</th><th>RH</th><th>Segurança</th></tr></thead><tbody>`;
   lista.forEach(o=>{ const c=colabById(o.colabId)||{}; const a=o._tec; const t=turmaById(c.turmaId);
     const mrh=modResultadoDe('rh',o.colabId), mseg=modResultadoDe('seg',o.colabId);
-    const tec=a?`<span class="pill ${a.resultado}">${LABEL[a.resultado].split(' — ')[0]}</span>`:'<span class="pill pendente">—</span>';
+    const tec=!temTec(t)?'—':a?`<span class="pill ${a.resultado}">${LABEL[a.resultado].split(' — ')[0]}</span>`:'<span class="pill pendente">—</span>';
     const rh=(t&&t.modRH)?(mrh?`<span class="pill ${mrh.cls}">${mrh.rot} (${fmt(mrh.media!=null?mrh.media:mrh.total/5)})</span>`:'<span class="pill pendente">pend.</span>'):'—';
     const seg=(t&&t.modSeg)?(mseg?`<span class="pill ${mseg.cls}">${mseg.rot} (${fmt(mseg.media)})</span>`:'<span class="pill pendente">pend.</span>'):'—';
     h+=`<tr><td>${esc(c.nome)}</td><td>${esc(trilhaDoColab(c)||'—')}</td><td>${esc(c.mat)}</td><td>${tec}</td><td>${rh}</td><td>${seg}</td></tr>`; });
@@ -874,7 +874,7 @@ function relatorioHTMLInterno(){
         critobs.forEach(cr=>{ h+=`<p><b>${esc(cr.nome)}:</b> ${esc(a.critobs[cr.key])}</p>`; }); }
       if(a.obs) h+=`<div class="sub">Observações gerais</div><p>${esc(a.obs)}</p>`;
     } else {
-      h+='<p style="color:var(--cinza)">Avaliação técnica ainda não realizada.</p>';
+      h+= temTec(turmaById(c.turmaId))? '<p style="color:var(--cinza)">Avaliação técnica ainda não realizada.</p>' : '<p style="color:var(--cinza)">Esta turma não tem a etapa técnica.</p>';
     }
     const mrh=modResultadoDe('rh',o.colabId), mseg=modResultadoDe('seg',o.colabId);
     if(mrh){ h+=`<div class="sub">Módulo RH Comportamental</div><p><span class="pill ${mrh.cls}">${mrh.rot}</span> · Média ${fmt(mrh.media!=null?mrh.media:mrh.total/5)} · Total ${mrh.total}/25${mrh.aval?' · '+esc(mrh.aval):''}</p>`; }
@@ -931,22 +931,25 @@ function exportConsolidado(){
 
 /* ---------- Turmas ---------- */
 function turmaById(id){ return db.turmas.find(t=>t.id===id); }
+// Turmas antigas não têm modTec: a etapa Técnica segue ativa para elas.
+function temTec(t){ return !t || t.modTec!==false; }
 function turmaNome(id){ const t=turmaById(id); return t? t.nome : '—'; }
 function trilhaDoColab(c){ const t=c?turmaById(c.turmaId):null; return (t&&t.trilha)? t.trilha : ''; }
 function bindTurmas(){
   $('#t_salvar').onclick = async ()=>{
     const nome=$('#t_nome').value.trim();
     if(!nome){ alert('Informe o nome da turma.'); return; }
+    if(!$('#t_modTec').checked && !$('#t_modRH').checked && !$('#t_modSeg').checked){ alert('Selecione ao menos uma etapa de avaliação.'); return; }
     const fa=$('#t_funcao').value.trim(), dest=$('#t_destino').value.trim();
     const trilha=(fa||dest)?(fa+(fa&&dest?' → ':'')+dest):'';
     db.turmas.push({id:uid(), nome, funcaoAtual:fa, destino:dest, trilha, status:$('#t_status').value, inicio:$('#t_inicio').value, fim:$('#t_fim').value,
-                    modRH:$('#t_modRH').checked, modSeg:$('#t_modSeg').checked});
+                    modTec:$('#t_modTec').checked, modRH:$('#t_modRH').checked, modSeg:$('#t_modSeg').checked});
     await Store.set(K.turmas, db.turmas);
     logar('Turma criada — '+nome);
-    $('#t_nome').value=''; $('#t_fim').value=''; $('#t_funcao').value=''; $('#t_destino').value=''; $('#t_modRH').checked=false; $('#t_modSeg').checked=false;
+    $('#t_nome').value=''; $('#t_fim').value=''; $('#t_funcao').value=''; $('#t_destino').value=''; $('#t_modTec').checked=true; $('#t_modRH').checked=false; $('#t_modSeg').checked=false;
     renderTurmas(); renderTurmaSelects();
   };
-  $('#t_limpar').onclick = ()=>{ $('#t_nome').value=''; $('#t_fim').value=''; $('#t_funcao').value=''; $('#t_destino').value=''; };
+  $('#t_limpar').onclick = ()=>{ $('#t_nome').value=''; $('#t_fim').value=''; $('#t_funcao').value=''; $('#t_destino').value=''; $('#t_modTec').checked=true; $('#t_modRH').checked=false; $('#t_modSeg').checked=false; };
 }
 function renderTurmas(){
   renderTurmaSelects();
@@ -958,7 +961,7 @@ function renderTurmas(){
   let h='<table><thead><tr><th>Turma</th><th>Trilha</th><th>Etapas</th><th>Status</th><th>Início</th><th>Colab.</th><th></th></tr></thead><tbody>';
   db.turmas.forEach(t=>{
     const n=db.colab.filter(c=>c.turmaId===t.id).length;
-    const etapas=['Técnica'].concat(t.modRH?['RH']:[]).concat(t.modSeg?['Seg']:[]).join(' · ');
+    const etapas=(temTec(t)?['Técnica']:[]).concat(t.modRH?['RH']:[]).concat(t.modSeg?['Seg']:[]).join(' · ')||'—';
     h+=`<tr><td>${esc(t.nome)}</td><td>${esc(t.trilha||'—')}</td><td>${etapas}</td><td>${esc(t.status)}</td><td>${dataBR(t.inicio)}</td>
         <td>${n}</td><td><button class="btn danger mini" onclick="delTurma('${t.id}')">Excluir</button></td></tr>`;
   });
